@@ -10,17 +10,14 @@ library(plotly)
 
 
 get_city_road_network <- function(city_name) {
-	bounds <- getbb(city_name, format = "sf_polygon")
+  bounds <- getbb(city_name, format_out = "sf_polygon")
 
-	road_types <- c("living_street", "motorway", "primary", "residential", "tertiary", "trunk")
-
-
-	road_network <- oe_get_network(city_name,
-		       mode = "driving",
-		       boundary = bounds)["highway"]
-
-	return(road_network)
-
+  oe_get_network(
+    city_name,
+    mode = "driving",
+    boundary = bounds,
+    boundary_type = "clipsrc"
+  )
 }
 
 # SCRIPT
