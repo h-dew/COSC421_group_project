@@ -1,4 +1,4 @@
-#' COSC 421 Project - Network structure script (RQ3).
+#' COSC 421 Car Crash Safety Project- Network structure script (RQ3).
 #'
 #' Input : dataset/clean/graphs.rds  (from network.R)
 #'

@@ -1,4 +1,4 @@
-#' COSC 421 Project - Community detection script (RQ2).
+#' COSC 421 Car Crash Safety Project- Community detection script (RQ2).
 #'
 #' Input : dataset/clean/graphs.rds  (from network.R)
 #'

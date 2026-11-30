@@ -1,4 +1,4 @@
-#' COSC 421 Project - Data cleaning script.
+#' COSC 421 Car Crash Safety Project- Data cleaning script.
 #'
 #' Input : dataset/SouthernInterior_FullData_data.csv
 #'

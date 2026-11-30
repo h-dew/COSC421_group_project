@@ -1,4 +1,4 @@
-#' COSC 421 Project - Network script.
+#' COSC 421 Car Crash Safety Project- Network script.
 #'
 #' Input : dataset/clean/crashes_kel_kam.csv
 #'
