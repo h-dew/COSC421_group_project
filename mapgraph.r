@@ -5,26 +5,63 @@ library(igraph)
 library(sf)
 library(ggplot2)
 library(plotly)
+library(foreach)
 
 # HELPERS
 
 
-get_city_road_network <- function(city_name) {
-  bounds <- getbb(city_name, format_out = "sf_polygon")
-
+get_road_network <- function(bound) {
   oe_get_network(
-    city_name,
+    bound,
     mode = "driving",
-    boundary = bounds,
-    boundary_type = "clipsrc"
+    boundary = bound,
+    boundary_type = "clipsrc",
+    extra_tags = c("oneway", "junction"),
+    force_vectortranslate = TRUE   # needed if reloading from different config
   )
 }
 
-# SCRIPT
-mapdata <- get_city_road_network("Kelowna, BC")
-summary(mapdata)
+get_city_bound <- function(city_name) {
+    st_make_valid(getbb(city_name, format_out = "sf_polygon"))
+}
 
-p <- plot(mapdata, lwd = 2, key.pos = 4, key.width = lcm(2.75))
+flip <- function(x) { #flips direction of directed edge
+  st_geometry(x) <- st_reverse(st_geometry(x))
+  x
+}
+
+
+
+build_directed_graph <- function(roads) {
+	# roads - data from OSM
+
+	crs = 32611 # Our coordinate system
+
+
+	# Add 1 row per direction and flip as needed.
+	edges <- bind_rows(
+    		filter(roads, dir == "forward"),
+    		flip(filter(roads, dir == "reverse")),
+    		filter(roads, dir == "both"),
+    		flip(filter(roads, dir == "both"))
+  	)
+
+
+
+}
+
+# SCRIPT
+cities <- c("Kelowna") # Must be in BC! Input map would be ginormous otherwise.
+
+city_bounds <- foreach(city = cities) %do% {
+	get_city_bound(city)
+}
+
+mapdata <- foreach(bound = city_bounds) %do% {
+	get_road_network(bound)
+}
+
+summary(mapdata)
 
 p <- ggplot(mapdata)
 
