@@ -1,1 +1,3 @@
-Place your .csv files here. All .csv files in this directory will be included.
+Place the crash data from ICBC for the southern interior here. Raw CSV data must be extracted using Tableau Desktop.
+
+source: https://public.tableau.com/app/profile/icbc/viz/ICBCReportedCrashes/ICBCReportedCrashes-BritishColumbia
