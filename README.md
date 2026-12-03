@@ -30,10 +30,13 @@ Tasks will be broken into separate scripts. These include:
 
 ## Folder Layout
 
- `/data/`               - source data
+ `/dataset/`               - source data
  
- `/data/cleaned`        - clean data
+ `/dataset/clean`          - clean data
  
- `/data/preprocessed/`  - preprocessed data
+ `/dataset/preprocessed/`  - preprocessed data
  
- `/output/`             - plots, report
+ `/output/`                - plots, report
+
+ `/output/`                - plots
+
