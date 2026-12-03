@@ -26,10 +26,11 @@ dir.create("figures", showWarnings = FALSE)
 # Louvain communities and modularity:
 
 set.seed(42)
-louvain_kel <- cluster_louvain(g_kel)
+louvain_kel <- cluster_louvain(g_kel, weight = 1 / E(g_kel)$km)
 set.seed(42)
-louvain_kam <- cluster_louvain(g_kam)
+louvain_kam <- cluster_louvain(g_kam, weight = 1 / E(g_kam)$km)
 
+print("Num communities")
 length(louvain_kel)       # number of communities
 modularity(louvain_kel)
 length(louvain_kam)
@@ -158,3 +159,6 @@ legend(x = 0, y = -1.05, xjust = 0.5, yjust = 1, xpd = NA, ncol = 2, bty = "n", 
        legend = paste0("Community ", top5_kam, " (", sizes(louvain_kam)[top5_kam], " intersections)"),
        pch = 16, col = top5_colours)
 invisible(dev.off())
+
+
+
