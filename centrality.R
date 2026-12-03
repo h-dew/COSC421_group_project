@@ -1,4 +1,4 @@
-#' COSC 421 Project - Centrality script (RQ1).
+#' COSC 421 Car Crash Safety Project - Centrality script (RQ1).
 #'
 #' Input : dataset/clean/graphs.rds (from network.R)
 #'
