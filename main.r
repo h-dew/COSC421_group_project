@@ -22,7 +22,7 @@ if(file.exists(dataset_path)){
 		}
 	} else {
 		print("Cleaning input data!")
-		source("data_cleaning.R", echo = TRUE)
+		source("data_cleaning.R", echo = TRUE) 
 	}
 } else {
 	print("Could not find input dataset, checking for already-cleaned dataset")
@@ -55,6 +55,8 @@ source("communities.R", print.eval=TRUE, echo=TRUE)
 source("centrality.R", print.eval=TRUE, echo=TRUE)
 
 source("metrics.R", print.eval=TRUE, echo=TRUE)
+
+source("safest_route.R", print.eval=TRUE, echo=TRUE)
 
 
 
