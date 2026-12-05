@@ -217,11 +217,61 @@ unmatched %>% count(street, wt = w, sort = TRUE) %>% head(15)   # fix the worst 
 # these roads fall outside city boundary, so they can safely be ignored
 
 
+# RISK CALCULATION
+
+# calculation values
+beta        <- 100    # metres of extra "distance" for the worst intersections
+
+# calculate a crash risk per road type based on ICBC data
+# each OSM roadway type gets its own crashes/km value
+class_rates <- edges_sf %>%
+  st_drop_geometry() %>%
+  group_by(highway) %>%
+  summarise(km = sum(weight) / 1000,
+            crashes = sum(n_crashes),
+            crashes_per_km = crashes / km)
+
+# crashes per km by road type
+class_rates %>%
+  arrange(desc(crashes_per_km)) %>%
+  mutate(km = round(km, 1),
+         crashes = round(crashes, 1),
+         crashes_per_km = round(crashes_per_km, 2)) %>%
+  print(n = Inf)
+
+# obviously, larger roads have more crashes per km. by quite a significant amount.
 
 
+# calculate expected crashes for each edge based on roadway type and length
+edges_sf$expected <- class_rates$crashes_per_km[match(edges_sf$highway, class_rates$highway)] *
+  (edges_sf$weight / 1000)
 
-summary(mapdata)
+# calculate risk relative to other roads with same type
+# smoothing factor is applied to avoid weirdness with extreme values
+smoothing <- 0.5
+edges_sf$rel_risk  <- (edges_sf$n_crashes + smoothing) / (edges_sf$expected + smoothing)
 
-p <- ggplot(mapdata)
 
-ggplotly(p, tooltip="map")
+# remove outliers for edges
+cap                <- quantile(edges_sf$rel_risk, 0.95)
+edges_sf$risk_norm <- pmin(edges_sf$rel_risk, cap) / cap
+
+# remove outliers for nodes
+q         <- quantile(node_crashes[node_crashes > 0], 0.95)
+node_norm <- pmin(node_crashes, q) / q
+
+# adds a baseline distance to each edge, accounts for short roads receiving very low risk
+min_dist <- 100
+# cost = risk-inflated distance + penalty from the intersections at each end
+edges_sf$cost <- edges_sf$weight * (1 + edges_sf$risk_norm) +
+  min_dist * (node_norm[edges_sf$from] + node_norm[edges_sf$to]) / 2
+
+# Attach everything to the igraph object (weight = distance, cost = risk-adjusted)
+E(g)$n_crashes <- edges_sf$n_crashes
+E(g)$rel_risk  <- edges_sf$rel_risk
+E(g)$risk_norm <- edges_sf$risk_norm
+E(g)$cost      <- edges_sf$cost
+V(g)$node_crashes <- node_crashes
+V(g)$node_norm    <- node_norm
+
+
