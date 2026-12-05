@@ -274,4 +274,81 @@ E(g)$cost      <- edges_sf$cost
 V(g)$node_crashes <- node_crashes
 V(g)$node_norm    <- node_norm
 
+# Look up the node where two named streets meet
+find_intersection <- function(street1, street2) {
+  s <- clean_name(street1)
+  x <- clean_name(street2)
+  hits <- base::intersect(nodes_by_name[[s]], nodes_by_name[[x]])
 
+  if (length(hits) == 0) {
+    known <- names(nodes_by_name)
+    for (nm in c(s, x)) {
+      if (!nm %in% known)
+        message("'", nm, "' not found. Close matches: ",
+                paste(head(agrep(nm, known, value = TRUE), 5), collapse = ", "))
+    }
+    stop("No intersection found for '", street1, "' and '", street2, "'.")
+  }
+  if (length(hits) > 1)
+    warning(length(hits), " nodes found for '", street1, "' & '", street2,
+            "'; using the first.")
+  hits[1]
+}
+
+# ROUTING
+
+# find the node where two named streets meet.
+# name: "ROAD1 & ROAD2" (order shouldn't matter)
+# this function got generous help from Deepseek Flash V4.1
+find_intersection <- function(name) {
+  parts <- str_split(name, "\\s*&\\s*|\\s+and\\s+", simplify = TRUE) %>% as.character()
+  if (length(parts) != 2)
+    stop("Use the form \"ROAD1 & ROAD2\"; got '", name, "'.")
+
+  s <- clean_name(parts[1])
+  x <- clean_name(parts[2])
+  hits <- base::intersect(nodes_by_name[[s]], nodes_by_name[[x]])
+
+  if (length(hits) == 0) {
+    known <- names(nodes_by_name)
+    for (nm in c(s, x)) {
+      if (!nm %in% known)
+        message("'", nm, "' not found. Close matches: ",
+                paste(head(agrep(nm, known, value = TRUE), 5), collapse = ", "))
+    }
+    stop("No intersection found for '", name, "'.")
+  }
+  if (length(hits) > 1)
+    warning(length(hits), " nodes found for '", name, "'; using the first.")
+  hits[1]
+}
+
+# from / to: "ROAD1 & ROAD2"
+# weights:   "weight" = shortest, "cost" = safest, "balanced" = a blend of the two
+find_route <- function(from, to, weights = c("cost", "weight", "balanced")) {
+  weights <- match.arg(weights)
+
+  # i love switch statements :)
+  # handles the different weight selection
+  w <- switch(weights,
+    weight   = E(g)$weight,
+    cost     = E(g)$cost,
+    balanced = 0.5 * E(g)$weight + 0.5 * E(g)$cost
+  )
+
+  from_node <- find_intersection(from)
+  to_node   <- find_intersection(to)
+
+  e <- shortest_paths(g, from_node, to_node, weights = w, output = "epath")$epath[[1]]
+
+  list(edges = edges_sf[as.integer(e), ],
+       from_node = from_node, to_node = to_node,
+       distance_m = sum(E(g)$weight[e]),
+       total_cost = sum(w[e]))
+}
+
+# CHECKS
+vcount(g); ecount(g)
+summary(E(g)$weight)
+class_rates
+plot(st_geometry(edges_sf), lwd = 0.3)   # should look like the city's road network
