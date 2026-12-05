@@ -36,7 +36,7 @@ build_communities <- function(g_city){
     Casualty     = V(g_city)$casualty,
     Cyclist      = V(g_city)$cyclist,
     Pedestrian   = V(g_city)$pedestrian,
-    Crashes_adj  = as.integer(V(g_city)$casualty * casualty_w + V(g_city)$n_crashes)
+    Crashes_adj  = V(g_city)$casualty * casualty_w + V(g_city)$n_crashes
   )
 
   # Add up the crashes in each community
@@ -68,9 +68,13 @@ build_communities <- function(g_city){
   return(louvain_city)
 }
 
+# Import data and pass to community generator function
+
 graphs <- readRDS("dataset/clean/graphs.rds")
 g_kel  <- graphs$kelowna
 g_kam  <- graphs$kamloops
+
+# Prepare figures directory if it doesn't already exist
 
 dir.create("figures", showWarnings = FALSE)
 
@@ -80,6 +84,7 @@ message("Building louvain communites for Kelowna")
 louvain_kel <- build_communities(g_kel)
 message("Building louvain communities for Kamloops")
 louvain_kam <- build_communities(g_kam)
+
 
 # Community maps:
 
