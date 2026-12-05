@@ -18,7 +18,7 @@ library(igraph)
 
 # Settings:
 CLEAN_FILE  <- "dataset/clean/crashes_kel_kam.csv"
-MAX_EDGE_KM <- 2   # edges longer than this are removed (I don't think they're real edges!)
+MAX_EDGE_KM <- 6   # edges longer than this are removed (I don't think they're real edges!)
 
 # na.strings so empty values are read as NA and not as an intersection name
 crashes <- fread(CLEAN_FILE, na.strings = c("", "NA"))
@@ -59,9 +59,19 @@ names_per_node[n_names > 1, .N]
 with_coords <- merge(with_coords, names_table[, list(city, intersection, node_id)],
                      by = c("city", "intersection"))
 # add months to with coords table 
-with_coords[, month_num := match(trimws(toupper(month)), toupper(month.name))]
 
-month_cols <- sprintf("m%02d", 1:12)
+month_levels <- toupper(month.name)
+day_levels   <- c("MONDAY","TUESDAY","WEDNESDAY","THURSDAY","FRIDAY","SATURDAY","SUNDAY")
+time_levels  <- sort(unique(na.omit(with_coords$time)))
+
+with_coords[, month_num := match(toupper(month), month_levels)]
+with_coords[, day_num   := match(toupper(day),   day_levels)]
+with_coords[, time_num  := match(time,           time_levels)]
+
+month_cols <- sprintf("m%02d", seq_along(month_levels))
+day_cols   <- sprintf("d%02d", seq_along(day_levels))
+time_cols  <- sprintf("t%02d", seq_along(time_levels))
+
 nodes <- with_coords[, list(n_crashes  = sum(n_crashes),
                             casualty   = sum(n_crashes[severity == "CASUALTY CRASH"]),
                             cyclist    = sum(n_crashes[cyclist == "Yes"]),
@@ -69,15 +79,27 @@ nodes <- with_coords[, list(n_crashes  = sum(n_crashes),
                             lat        = median(lat),
                             lon        = median(lon)),
                      by = list(node_id, city)]
+
+count_by <- function(dt, col, n, cols) {
+  out <- dt[, lapply(seq_len(n), function(k) sum(n_crashes[get(col) %in% k])),
+            by = node_id]
+  setnames(out, c("node_id", cols))
+  out
+}
+
 #create counts of crashes by month, adding in combined crashes
-month_counts <- with_coords[, lapply(1:12, function(k) sum(n_crashes[month_num == k])), by = node_id]
-setnames(month_counts, c("node_id", month_cols))
+month_counts <- count_by(with_coords, "month_num", length(month_levels), month_cols)
+day_counts   <- count_by(with_coords, "day_num",   length(day_levels),   day_cols)
+time_counts  <- count_by(with_coords, "time_num",  length(time_levels),  time_cols)
+
 # Sort by crashes, high to low, then take the first name in each node
 node_labels <- names_table[order(-n_crashes), list(label = intersection[1]), by = node_id]
-nodes <- merge(nodes, node_labels, by = "node_id")
-nodes <- merge(nodes, month_counts, by = "node_id") 
 
-# Every street that passes through each node
+nodes <- merge(nodes, node_labels,  by = "node_id")
+nodes <- merge(nodes, month_counts, by = "node_id")
+nodes <- merge(nodes, day_counts,   by = "node_id")
+nodes <- merge(nodes, time_counts,  by = "node_id")# Every street that passes through each node
+
 # A crash row lists a street and a cross_street. Stacking both columns (rbind)
 # => one list of streets per node. No repeats bc of unique()
 streets_at_node <- unique(rbind(with_coords[, list(node_id, city, street = street)],
@@ -135,22 +157,21 @@ make_graph <- function(city_name) {
   # filter to city
   v <- nodes[city == city_name]
   v[, name := as.character(node_id)]
-  #should maybe be changed to include attributes as a default, instead of ahving to list them here?
   v <- v[, c("name", "label", "n_crashes", "casualty", "cyclist",
-             "pedestrian", "lat", "lon", month_cols), with = FALSE]
+             "pedestrian", "lat", "lon", month_cols, day_cols, time_cols), with = FALSE]
   e <- edges[city == city_name, list(from = as.character(from), to = as.character(to),
-                                  street, km)]
+                                     street, km)]
   graph <- graph_from_data_frame(e, directed = FALSE, vertices = v)
 
   # Removing self-loops and duplicate pairs (keeping the shortest),
   # since the network is undirected
-  # It will keep the shortest distance ("min") and one street name ("first").
   graph <- simplify(graph, edge.attr.comb = list(km = "min", street = "first"))
 
   # Removing edges longer than MAX_EDGE_KM
   too_long <- E(graph)$km > MAX_EDGE_KM
   cat(city_name, "- edges removed for being longer than", MAX_EDGE_KM, "km:", sum(too_long), "\n")
-  delete_edges(graph, E(graph)[too_long])
+  graph <- delete_edges(graph, E(graph)[too_long])
+  graph
 }
 g_kel <- make_graph("KELOWNA")
 g_kam <- make_graph("KAMLOOPS")
@@ -165,7 +186,8 @@ basic_metrics <- function(graph) {
              density       = signif(edge_density(graph), 3),
              mean_degree   = round(mean(node_degrees), 2),
              median_degree = median(node_degrees),
-             max_degree    = max(node_degrees))
+             max_degree    = max(node_degrees)
+  )
 }
 rbind(cbind(city = "KELOWNA",  basic_metrics(g_kel)),
       cbind(city = "KAMLOOPS", basic_metrics(g_kam)))
@@ -180,23 +202,111 @@ top5_degree <- function(graph) {
 top5_degree(g_kel)
 top5_degree(g_kam)
 
-month_analysis <- function(g) {
-  m <- as.data.table(vertex_attr(g))[, ..month_cols]
+top5_crashes<- function(graph) {
+  top <- data.table(label     = V(graph)$label,
+                    n_crashes = V(graph)$n_crashes,
+                    degree    = degree(graph))
+  head(top[order(-n_crashes)], 5)
+}
+top5_crashes(g_kel)
+top5_crashes(g_kam)
+
+
+
+avg_and_top5 <- function(nodes, labels) {
+  ord <- order(nodes, decreasing = TRUE, na.last = NA)
+  top <- head(ord, 5)
+
   list(
-    total_by_month = colSums(m),                       # city-wide crashes per month
-    peak_month     = table(month_cols[max.col(m, ties.method = "first")])  # peak month per node
+    mean = mean(nodes, na.rm = TRUE),
+    top5 = data.table(
+      rank  = seq_along(top),
+      label = labels[top],
+      value = nodes[top]
+    )
   )
 }
 
-month_analysis(g_kel)
-month_analysis(g_kam)
+close_measures <- function(graph) {
+  # Keep only the largest connected component
+  comp  <- components(graph)
+  giant <- induced_subgraph(graph, which(comp$membership == which.max(comp$csize)))
+  lab   <- V(giant)$label
+
+  measures <- list(
+    closeness   = closeness(giant),
+    betweenness = betweenness(giant),
+    eigenvector = eigen_centrality(giant)$vector,
+    katz        = alpha_centrality(giant, alpha = 0.1, exo = 1)
+  )
+
+  results <- lapply(measures, avg_and_top5, labels = lab)
+
+  means <- data.table(
+    measure = names(results),
+    mean    = sapply(results, `[[`, "mean")
+  )
+
+  top5_long <- rbindlist(
+    lapply(names(results), function(m) {
+      cbind(measure = m, results[[m]]$top5)
+    })
+  )
+
+  top5_labels <- dcast(top5_long, rank ~ measure, value.var = "label")
+  setcolorder(top5_labels, c("rank", names(measures)))
+
+  list(means = means, top5 = top5_long, top5_labels = top5_labels)
+}
+
+res_kel <- close_measures(g_kel)
+res_kam <- close_measures(g_kam)
+
+res_kel$means
+res_kel$top5 
+res_kel$top5_labels 
+
+res_kam$means
+res_kam$top5
+res_kam$top5_labels
+
+period_analysis <- function(g, cols) {
+  m <- as.matrix(as.data.table(vertex_attr(g))[, ..cols])
+
+  list(
+    total = colSums(m),                                                 
+    peak  = table(factor(cols[max.col(m, ties.method = "first")],
+                         levels = cols))                               
+  )
+}
+
+measures <- list(month = month_cols, day = day_cols, time = time_cols)
+kel_analysis <- lapply(measures, function(cols) period_analysis(g_kel, cols))
+kam_analysis <- lapply(measures, function(cols) period_analysis(g_kam, cols))
+
+print("MONTH")
+kel_analysis$month
+print("DAY")
+kel_analysis$day
+print("TIME")
+# note that each time increment represents events over three hours, with the first bucket starting at midnight
+kel_analysis$time
+
+
+print("MONTH")
+kam_analysis$month
+print("DAY")
+kam_analysis$day
+print("TIME")
+# note that each time increment represents events over three hours, with the first bucket starting at midnight
+kam_analysis$time
 
 plot_city <- function(graph, title, file, zoom = FALSE) {
 
   lat       <- V(graph)$lat
   lon       <- V(graph)$lon
-  n_crashes <- V(graph)$n_crashes
 
+  n_crashes <- V(graph)$n_crashes
   # Longitude/latitude converted to km from the city centre,
   # so 1 km looks the same in both directions
   y <- (lat - mean(lat)) * 111
