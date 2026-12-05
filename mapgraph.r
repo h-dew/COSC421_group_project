@@ -112,8 +112,11 @@ dirs <- "n|s|e|w|ne|nw|se|sw|north|south|east|west"
 clean_name <- function(x) {
   x %>%
     str_to_lower() %>%
+    str_remove_all("\\S*[^\\x{00}-\\x{7F}]\\S*") %>%   # needed for matching univ way, osm name includes it in Syilx
     str_remove("^near ") %>%
+    str_remove_all("[.']") %>%                    # K.L.O. -> klo, O'Reilly -> oreilly
     str_replace_all("[[:punct:]]", " ") %>%
+    str_replace_all("\\bsaint\\b", "st") %>%
     str_replace_all("\\bstreet\\b", "st") %>%
     str_replace_all("\\bavenue\\b", "ave") %>%
     str_replace_all("\\bdrive\\b", "dr") %>%
@@ -184,7 +187,34 @@ node_hits <- crashes[at_node, ] %>%
 node_crashes <- numeric(nrow(nodes_sf))
 node_crashes[node_hits$node] <- node_hits$n
 
+# try to match remaining spread across the street's segments in proportion to length
+street_rows <- crashes[!at_node, ]
 
+seg <- lookup %>%
+  mutate(key = edges_sf$key[row], len = edges_sf$weight[row]) %>%
+  distinct(nm, key, .keep_all = TRUE)
+street_tot <- seg %>% group_by(nm) %>% summarise(total_len = sum(len), .groups = "drop")
+
+alloc <- street_rows %>%
+  group_by(nm = street_clean) %>%
+  summarise(w = sum(w), .groups = "drop") %>%
+  inner_join(seg, by = "nm") %>%
+  inner_join(street_tot, by = "nm") %>%
+  mutate(n = w * len / total_len) %>%
+  group_by(key) %>%
+  summarise(n = sum(n), .groups = "drop")
+
+# cleanup nas
+edges_sf$n_crashes <- replace_na(alloc$n[match(edges_sf$key, alloc$key)], 0)
+
+# holy moly i think we did it, print info
+total_w <- sum(crashes$w)
+cat("Crashes placed at intersections:", round(100 * sum(crashes$w[at_node]) / total_w, 1), "%\n")
+unmatched <- street_rows %>% filter(!street_clean %in% lookup$nm)
+cat("Crashes with no matching street name:", round(100 * sum(unmatched$w) / total_w, 1), "%\n")
+unmatched %>% count(street, wt = w, sort = TRUE) %>% head(15)   # fix the worst offenders in clean_name()
+
+# these roads fall outside city boundary, so they can safely be ignored
 
 
 
