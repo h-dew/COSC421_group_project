@@ -297,8 +297,6 @@ find_intersection <- function(name) {
     }
     stop("No intersection found for '", name, "'.")
   }
-  if (length(hits) > 1)
-    warning(length(hits), " nodes found for '", name, "'; using the first.")
   hits[1]
 }
 
@@ -331,5 +329,5 @@ find_route <- function(from, to, weights = c("cost", "weight", "balanced"), lamb
 # CHECKS
 vcount(g); ecount(g)
 summary(E(g)$weight)
-# class_rates
-# plot(st_geometry(edges_sf), lwd = 0.3)   # should look like the city's road network
+class_rates
+
