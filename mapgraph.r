@@ -9,33 +9,22 @@ library(foreach)
 
 
 # GLOBAL STATICS
-crs = 32611 # Our coordinate system
+crs = 3005 # BC gov coordinate system. took some finding to figure this one out
 
 
 # HELPERS
 
-
-get_road_network <- function(bound) {
+get_city_road_network <- function(city_name) {
+  bounds <- getbb(city_name, format_out = "sf_polygon")
   oe_get_network(
-    bound,
+    city_name,
     mode = "driving",
-    boundary = bound,
+    boundary = bounds,
     boundary_type = "clipsrc",
-    extra_tags = c("oneway", "junction"),
-    force_vectortranslate = TRUE   # needed if reloading from different config
+    extra_tags = "ref",
+    force_vectortranslate = TRUE
   )
 }
-
-get_city_bound <- function(city_name) {
-    st_make_valid(getbb(city_name, format_out = "sf_polygon"))
-}
-
-flip <- function(x) { #flips direction of directed edge
-  st_geometry(x) <- st_reverse(st_geometry(x))
-  x
-}
-
-
 
 build_graph <- function(roads, crs) {
   for (col in c("name", "ref"))
@@ -54,6 +43,8 @@ build_graph <- function(roads, crs) {
     mutate(weight = as.numeric(edge_length()))           # metres
 }
 
+
+## THIS FUNCTION RECEIVED GENEROUS HELP FROM DEEPSEEK (flash V4.1)
 dirs <- "n|s|e|w|ne|nw|se|sw|north|south|east|west"
 clean_name <- function(x) {
   x %>%
@@ -75,18 +66,41 @@ clean_name <- function(x) {
     str_remove(paste0(" (", dirs, ")$"))
 }
 
-# SCRIPT
-cities <- c("Kelowna") # Must be in BC! Input map would be ginormous otherwise.
+# GENERATE GRAPH
 
-num_cities
+mapdata <- get_city_road_network(place)
 
-city_bounds <- foreach(city = cities) %do% {
-	get_city_bound(city)
-}
+net      <- build_graph(mapdata, crs)
+edges_sf <- st_as_sf(net, "edges")
+nodes_sf <- st_as_sf(net, "nodes")
+edges_sf$key <- seq_len(nrow(edges_sf))   # one edge per street segment now
 
-mapdata <- foreach(bound = city_bounds) %do% {
-	get_road_network(bound)
-}
+# NAME LOOKUP: OSM street names and highway numbers (should be in ref tag)
+edges_df <- edges_sf %>% st_drop_geometry() %>% mutate(row = row_number())
+
+# this has no right working
+lookup <- bind_rows(
+  edges_df %>% transmute(row, nm = clean_name(name)),
+  edges_df %>% filter(!is.na(ref)) %>% separate_rows(ref, sep = ";") %>%
+    transmute(row, nm = clean_name(paste("hwy", ref)))
+) %>%
+  filter(!is.na(nm), nm != "") %>%
+  distinct()
+
+street_nodes <- bind_rows(
+  tibble(nm = lookup$nm, node = edges_sf$from[lookup$row]),
+  tibble(nm = lookup$nm, node = edges_sf$to[lookup$row])
+) %>% distinct()
+
+nodes_by_name <- split(street_nodes$node, street_nodes$nm)
+
+
+
+
+
+
+
+
 
 summary(mapdata)
 
