@@ -1,18 +1,13 @@
 library(tidyverse)
-library(tidygraph)
 library(osmdata)
 library(osmextract)
 library(igraph)
 library(sf)
-library(sfnetworks)
-library(ggplot2)
-library(plotly)
-library(foreach)
 
 
 # GLOBAL STATICS
 crs = 3005 # BC gov coordinate system. took some finding to figure this one out
-crash_network_path = "dataset/clean/crashes_kel_cam.csv"
+crash_network_path = "dataset/clean/crashes_kel_kam.csv"
 
 # city-specific data
 osm_city_name <- "Kelowna, BC" # for searching OSM
@@ -29,7 +24,7 @@ get_city_road_network <- function(city_name) {
     boundary = bounds,
     boundary_type = "clipsrc",
     extra_tags = "ref",
-    force_vectortranslate = TRUE
+    force_vectortranslate = FALSE
   )
 }
 
@@ -62,8 +57,54 @@ build_graph <- function(roads, crs) {
   node_keys <- unique(key[is_node])
   node_id   <- match(key, node_keys)                 # only used where is_node
   node_xy   <- cbind(X, Y)[match(node_keys, key), , drop = FALSE]
+	
+  # cut each road at its nodes: one segment per stretch between nodes
+  by_way   <- split(seq_along(key), way)
+  seg_list <- lapply(by_way, function(ix) {
+    n <- which(is_node[ix])
+    Map(function(a, b) ix[a:b], head(n, -1), tail(n, -1))
+  })
+  seg_way <- rep(as.integer(names(by_way)), lengths(seg_list))
+  seg_idx <- unlist(seg_list, recursive = FALSE)
 
-}
+  len  <- vapply(seg_idx, function(i) sum(sqrt(diff(X[i])^2 + diff(Y[i])^2)), numeric(1))
+  from <- node_id[vapply(seg_idx, function(i) i[1], integer(1))]
+  to   <- node_id[vapply(seg_idx, function(i) i[length(i)], integer(1))]
+
+  # drop zero-length pieces, keep only the largest connected component
+  keep <- len > 0
+  seg_idx <- seg_idx[keep]; seg_way <- seg_way[keep]
+  len <- len[keep]; from <- from[keep]; to <- to[keep]
+
+  comp <- components(edge_graph(from, to, nrow(node_xy)))
+  keep <- comp$membership[from] == which.max(comp$csize)
+  seg_idx <- seg_idx[keep]; seg_way <- seg_way[keep]
+  len <- len[keep]; from <- from[keep]; to <- to[keep]
+
+  used    <- sort(unique(c(from, to)))               # renumber nodes 1..n
+  from    <- match(from, used)
+  to      <- match(to, used)
+  node_xy <- node_xy[used, , drop = FALSE]
+
+  # assemble outputs
+  attrs <- st_drop_geometry(roads)[seg_way, , drop = FALSE]
+  rownames(attrs) <- NULL
+  attrs$from   <- from
+  attrs$to     <- to
+  attrs$weight <- len                                 # metres
+  geom  <- st_sfc(lapply(seg_idx, function(i) st_linestring(cbind(X[i], Y[i]))), crs = crs)
+  edges <- st_sf(attrs, geometry = geom)
+
+  nodes <- st_as_sf(
+    data.frame(id = seq_len(nrow(node_xy)), X = node_xy[, 1], Y = node_xy[, 2]),
+    coords = c("X", "Y"), crs = crs
+  )
+
+  g <- edge_graph(from, to, nrow(node_xy))
+  E(g)$weight  <- len
+  E(g)$highway <- edges$highway
+
+  list(g = g, edges = edges, nodes = nodes)}
 
 # THIS FUNCTION RECEIVED GENEROUS HELP FROM DEEPSEEK (flash V4.1)
 # we need it for matching names of roads (and intersections between them by extension)
@@ -99,7 +140,7 @@ edges_sf <- gr$edges
 nodes_sf <- gr$nodes
 edges_sf$key <- seq_len(nrow(edges_sf))   # one edge per street segment
 
-# NAME LOOKUP: OSM street names, plus highway numbers from the ref tag ---
+# NAME LOOKUP: OSM street names plus highway numbers from the ref tag 
 edges_df <- edges_sf %>% st_drop_geometry() %>% mutate(row = row_number())
 
 lookup <- bind_rows(
@@ -110,9 +151,38 @@ lookup <- bind_rows(
   filter(!is.na(nm), nm != "") %>%
   distinct()
 
+street_nodes <- bind_rows(
+  tibble(nm = lookup$nm, node = edges_sf$from[lookup$row]),
+  tibble(nm = lookup$nm, node = edges_sf$to[lookup$row])
+) %>% distinct()
+
+
 nodes_by_name <- split(street_nodes$node, street_nodes$nm)
 
 
+# CRASHES
+crashes <- read_csv(crash_network_path) %>%
+  filter(city == network_city_name, !is.na(street)) %>%
+  mutate(w            = n_crashes,                 # each row can hold several crashes
+	 street_clean = clean_name(street), 
+         cross_clean  = clean_name(cross_street))
+
+# intersection rows
+# find the node/nodes where the two named streets meet
+hit_nodes <- map2(crashes$street_clean, crashes$cross_clean, function(s, x) {
+  if (is.na(x) || x == "") return(integer(0))
+  base::intersect(nodes_by_name[[s]], nodes_by_name[[x]])
+})
+at_node <- lengths(hit_nodes) > 0
+
+node_hits <- crashes[at_node, ] %>%
+  mutate(nodes = hit_nodes[at_node], w = w / lengths(nodes)) %>%   # split if several nodes match
+  unnest_longer(nodes, values_to = "node") %>%
+  group_by(node) %>%
+  summarise(n = sum(w), .groups = "drop")
+
+node_crashes <- numeric(nrow(nodes_sf))
+node_crashes[node_hits$node] <- node_hits$n
 
 
 
