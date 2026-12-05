@@ -18,7 +18,7 @@ library(igraph)
 
 # Settings:
 CLEAN_FILE  <- "dataset/clean/crashes_kel_kam.csv"
-MAX_EDGE_KM <- 6   # edges longer than this are removed (I don't think they're real edges!)
+MAX_EDGE_KM <- 2   # edges longer than this are removed (I don't think they're real edges!)
 
 # na.strings so empty values are read as NA and not as an intersection name
 crashes <- fread(CLEAN_FILE, na.strings = c("", "NA"))
