@@ -16,94 +16,70 @@
 
 library(igraph)
 
+build_communities <- function(g_city){
+  # Fixing the seed makes results reproducible
+  set.seed(42)
+  louvain_city <- cluster_louvain(g_city, weight = 1 / E(g_city)$km) 
+  # Inverse of distance is used as weight, since higher values indicate connectivity
+
+  cat(sprintf("Number of communites: %d, modularity: %f.2", length(louvain_city), modularity(louvain_city)))
+
+  # Crash profile of each community
+
+  # The factor with which casualty counts are multiplied by for the adjusted crashes
+  casualty_w <- 3
+
+  nodes_city <- data.frame(
+    Community    = membership(louvain_city),
+    Intersection = V(g_city)$label,
+    Crashes      = V(g_city)$n_crashes, 
+    Casualty     = V(g_city)$casualty,
+    Cyclist      = V(g_city)$cyclist,
+    Pedestrian   = V(g_city)$pedestrian,
+    Crashes_adj  = as.integer(V(g_city)$casualty * casualty_w + V(g_city)$n_crashes)
+  )
+
+  # Add up the crashes in each community
+  comm_city <- aggregate(cbind(Crashes, Casualty, Cyclist, Pedestrian) ~ Community, data = nodes_city, FUN = sum)
+  comm_city$Intersections   <- as.vector(table(nodes_city$Community))
+  comm_city$Crashes_per_int <- round(comm_city$Crashes / comm_city$Intersections, 1)
+  comm_city$Casualty_pct    <- round(100 * comm_city$Casualty   / comm_city$Crashes, 1)
+  comm_city$Cyclist_pct     <- round(100 * comm_city$Cyclist    / comm_city$Crashes, 1)
+  comm_city$Pedestrian_pct  <- round(100 * comm_city$Pedestrian / comm_city$Crashes, 1)
+  print(head(comm_city))
+
+  # The intersection with the most crashes in each community (tells us what part of town it is)
+  for (c in comm_city$Community) {
+    in_comm <- nodes_city[nodes_city$Community == c, ]
+    comm_city$Worst[comm_city$Community == c] <- in_comm$Intersection[which.max(in_comm$Crashes_adj)]
+  }
+
+  # Top 5 communities by size
+  head(comm_city[order(comm_city$Intersections), ], 5)
+
+  # Top 5 communities by adjusted crashes (to compare with the size ranking)
+  head(comm_city[order(comm_city$Crashes_adj, decreasing=TRUE), ], 5)
+
+  # City-wide %, to compare each community against
+  cat(sprintf("Percentage of crashes with casualty: %.2f \n", 100 * sum(V(g_city)$casualty)   / sum(V(g_city)$n_crashes)))
+  cat(sprintf("Percentage of cyclist crashes: %.2f \n", 100 * sum(V(g_city)$cyclist)    / sum(V(g_city)$n_crashes)))
+  cat(sprintf("Percentage of pedestrian crashes: %.2f \n" ,100 * sum(V(g_city)$pedestrian) / sum(V(g_city)$n_crashes)))
+
+  return(louvain_city)
+}
+
 graphs <- readRDS("dataset/clean/graphs.rds")
 g_kel  <- graphs$kelowna
 g_kam  <- graphs$kamloops
 
 dir.create("figures", showWarnings = FALSE)
 
-
 # Louvain communities and modularity:
 
-set.seed(42)
-louvain_kel <- cluster_louvain(g_kel, weight = 1 / E(g_kel)$km)
-set.seed(42)
-louvain_kam <- cluster_louvain(g_kam, weight = 1 / E(g_kam)$km)
-
-print("Num communities")
-length(louvain_kel)       # number of communities
-modularity(louvain_kel)
-length(louvain_kam)
-modularity(louvain_kam)
-
-
-# Crash profile of each community, Kelowna:
-
-nodes_kel <- data.frame(
-  Community    = membership(louvain_kel),
-  Intersection = V(g_kel)$label,
-  Crashes      = V(g_kel)$n_crashes,
-  Casualty     = V(g_kel)$casualty,
-  Cyclist      = V(g_kel)$cyclist,
-  Pedestrian   = V(g_kel)$pedestrian
-)
-
-# Add up the crashes in each community
-comm_kel <- aggregate(cbind(Crashes, Casualty, Cyclist, Pedestrian) ~ Community, data = nodes_kel, FUN = sum)
-comm_kel$Intersections   <- as.vector(table(nodes_kel$Community))
-comm_kel$Crashes_per_int <- round(comm_kel$Crashes / comm_kel$Intersections, 1)
-comm_kel$Casualty_pct    <- round(100 * comm_kel$Casualty   / comm_kel$Crashes, 1)
-comm_kel$Cyclist_pct     <- round(100 * comm_kel$Cyclist    / comm_kel$Crashes, 1)
-comm_kel$Pedestrian_pct  <- round(100 * comm_kel$Pedestrian / comm_kel$Crashes, 1)
-
-# The intersection with the most crashes in each community (tells us what part of town it is)
-for (c in comm_kel$Community) {
-  in_comm <- nodes_kel[nodes_kel$Community == c, ]
-  comm_kel$Worst[comm_kel$Community == c] <- in_comm$Intersection[which.max(in_comm$Crashes)]
-}
-
-# Top 5 communities by size
-head(comm_kel[order(-comm_kel$Intersections), ], 5)
-
-# Top 5 communities by crashes (to compare with the size ranking)
-head(comm_kel[order(-comm_kel$Crashes), ], 5)
-
-# City-wide %, to compare each community against
-100 * sum(V(g_kel)$casualty)   / sum(V(g_kel)$n_crashes)
-100 * sum(V(g_kel)$cyclist)    / sum(V(g_kel)$n_crashes)
-100 * sum(V(g_kel)$pedestrian) / sum(V(g_kel)$n_crashes)
-
-
-# Crash profile of each community, Kamloops:
-
-nodes_kam <- data.frame(
-  Community    = membership(louvain_kam),
-  Intersection = V(g_kam)$label,
-  Crashes      = V(g_kam)$n_crashes,
-  Casualty     = V(g_kam)$casualty,
-  Cyclist      = V(g_kam)$cyclist,
-  Pedestrian   = V(g_kam)$pedestrian
-)
-
-comm_kam <- aggregate(cbind(Crashes, Casualty, Cyclist, Pedestrian) ~ Community, data = nodes_kam, FUN = sum)
-comm_kam$Intersections   <- as.vector(table(nodes_kam$Community))
-comm_kam$Crashes_per_int <- round(comm_kam$Crashes / comm_kam$Intersections, 1)
-comm_kam$Casualty_pct    <- round(100 * comm_kam$Casualty   / comm_kam$Crashes, 1)
-comm_kam$Cyclist_pct     <- round(100 * comm_kam$Cyclist    / comm_kam$Crashes, 1)
-comm_kam$Pedestrian_pct  <- round(100 * comm_kam$Pedestrian / comm_kam$Crashes, 1)
-
-for (c in comm_kam$Community) {
-  in_comm <- nodes_kam[nodes_kam$Community == c, ]
-  comm_kam$Worst[comm_kam$Community == c] <- in_comm$Intersection[which.max(in_comm$Crashes)]
-}
-
-head(comm_kam[order(-comm_kam$Intersections), ], 5)
-head(comm_kam[order(-comm_kam$Crashes), ], 5)
-
-100 * sum(V(g_kam)$casualty)   / sum(V(g_kam)$n_crashes)
-100 * sum(V(g_kam)$cyclist)    / sum(V(g_kam)$n_crashes)
-100 * sum(V(g_kam)$pedestrian) / sum(V(g_kam)$n_crashes)
-
+message("Building louvain communites for Kelowna")
+louvain_kel <- build_communities(g_kel)
+message("Building louvain communities for Kamloops")
+louvain_kam <- build_communities(g_kam)
 
 # Community maps:
 
