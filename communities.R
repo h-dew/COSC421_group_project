@@ -35,8 +35,7 @@ build_communities <- function(g_city){
     Crashes      = V(g_city)$n_crashes, 
     Casualty     = V(g_city)$casualty,
     Cyclist      = V(g_city)$cyclist,
-    Pedestrian   = V(g_city)$pedestrian,
-    Crashes_adj  = V(g_city)$casualty * casualty_w + V(g_city)$n_crashes
+    Pedestrian   = V(g_city)$pedestrian
   )
 
   # Add up the crashes in each community
@@ -58,7 +57,7 @@ build_communities <- function(g_city){
   head(comm_city[order(comm_city$Intersections), ], 5)
 
   # Top 5 communities by adjusted crashes (to compare with the size ranking)
-  head(comm_city[order(comm_city$Crashes_adj, decreasing=TRUE), ], 5)
+  head(comm_city[order(comm_city$Crashes, decreasing=TRUE), ], 5)
 
   # City-wide %, to compare each community against
   cat(sprintf("Percentage of crashes with casualty: %.2f \n", 100 * sum(V(g_city)$casualty)   / sum(V(g_city)$n_crashes)))
