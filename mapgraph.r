@@ -274,27 +274,6 @@ E(g)$cost      <- edges_sf$cost
 V(g)$node_crashes <- node_crashes
 V(g)$node_norm    <- node_norm
 
-# Look up the node where two named streets meet
-find_intersection <- function(street1, street2) {
-  s <- clean_name(street1)
-  x <- clean_name(street2)
-  hits <- base::intersect(nodes_by_name[[s]], nodes_by_name[[x]])
-
-  if (length(hits) == 0) {
-    known <- names(nodes_by_name)
-    for (nm in c(s, x)) {
-      if (!nm %in% known)
-        message("'", nm, "' not found. Close matches: ",
-                paste(head(agrep(nm, known, value = TRUE), 5), collapse = ", "))
-    }
-    stop("No intersection found for '", street1, "' and '", street2, "'.")
-  }
-  if (length(hits) > 1)
-    warning(length(hits), " nodes found for '", street1, "' & '", street2,
-            "'; using the first.")
-  hits[1]
-}
-
 # ROUTING
 
 # find the node where two named streets meet.
@@ -323,32 +302,34 @@ find_intersection <- function(name) {
   hits[1]
 }
 
-# from / to: "ROAD1 & ROAD2"
-# weights:   "weight" = shortest, "cost" = safest, "balanced" = a blend of the two
-find_route <- function(from, to, weights = c("cost", "weight", "balanced")) {
+route_nodes <- function(from_node, to_node, weights = c("cost", "weight", "balanced"), lambda = 0.5) {
   weights <- match.arg(weights)
 
-  # i love switch statements :)
-  # handles the different weight selection
   w <- switch(weights,
     weight   = E(g)$weight,
     cost     = E(g)$cost,
-    balanced = 0.5 * E(g)$weight + 0.5 * E(g)$cost
+    balanced = (1 - lambda) * E(g)$weight + lambda * E(g)$cost
   )
 
-  from_node <- find_intersection(from)
-  to_node   <- find_intersection(to)
+  p <- shortest_paths(g, from_node, to_node, weights = w, output = "both")
+  e <- as.integer(p$epath[[1]])
+  v <- as.integer(p$vpath[[1]])
 
-  e <- shortest_paths(g, from_node, to_node, weights = w, output = "epath")$epath[[1]]
-
-  list(edges = edges_sf[as.integer(e), ],
+  list(epath = e, vpath = v,
        from_node = from_node, to_node = to_node,
        distance_m = sum(E(g)$weight[e]),
        total_cost = sum(w[e]))
 }
 
+# same as above but takes "ROAD1 & ROAD2" names
+find_route <- function(from, to, weights = c("cost", "weight", "balanced"), lambda = 0.5) {
+  r <- route_nodes(find_intersection(from), find_intersection(to), weights, lambda)
+  r$edges <- edges_sf[r$epath, ]
+  r
+}
+
 # CHECKS
 vcount(g); ecount(g)
 summary(E(g)$weight)
-class_rates
-plot(st_geometry(edges_sf), lwd = 0.3)   # should look like the city's road network
+# class_rates
+# plot(st_geometry(edges_sf), lwd = 0.3)   # should look like the city's road network
