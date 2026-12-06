@@ -13,125 +13,107 @@
 #' Problem: traffic volume. Currently, more crashes = more traffic (still no traffic data).
 
 library(igraph)
+library(sf)
 
-graphs <- readRDS("dataset/clean/graphs.rds")
-g <- graphs$kelowna
+source("streetmap.r")
 
 dir.create("figures", showWarnings = FALSE)
 
 
-# Crash-based risk weight for edges:
-
-# weight = risk = average crashes at the two intersections it connects.
-# sum along route = the crashes at every intersection the route passes.
-edge_ends <- ends(g, E(g), names = FALSE)
-crashes   <- V(g)$n_crashes
-E(g)$risk <- (crashes[edge_ends[, 1]] + crashes[edge_ends[, 2]]) / 2
-
-# Balanced = divided by its average first, since diff. scales
-# (a road is about 0.3 km, but an intersection can have 600 crashes).
-E(g)$balanced <- 0.5 * E(g)$km / mean(E(g)$km) + 0.5 * E(g)$risk / mean(E(g)$risk)
-
-
-# Trip start and end points (the closest intersection to each location):
-
-ubco     <- which(V(g)$label == "ALUMNI AVE & UNIVERSITY WAY") # UBCO
-downtown <- which(V(g)$label == "BERNARD AVE & WATER ST")
-hospital <- which(V(g)$label == "PANDOSY ST & ROSE AVE") # Kelowna General 
-college  <- which(V(g)$label == "GORDON DR & KLO RD") # Okanagan College 
+# Trip start and end points (the intersection where the two streets meet):
+ubco     <- find_intersection("ALUMNI AVE & UNIVERSITY WAY") # UBCO
+downtown <- find_intersection("BERNARD AVE & WATER ST")
+hospital <- find_intersection("PANDOSY ST & ROSE AVE")       # Kelowna General
+college  <- find_intersection("GORDON DR & KLO RD")          # Okanagan College
 
 
 # Shortest, balanced & safest route btwn two intersections
 find_routes <- function(from, to) {
-  list(shortest = shortest_paths(g, from, to, weights = E(g)$km,       output = "both"),
-       balanced = shortest_paths(g, from, to, weights = E(g)$balanced, output = "both"),
-       safest   = shortest_paths(g, from, to, weights = E(g)$risk,     output = "both"))
+  list(shortest = route_nodes(from, to, "weight"),
+       balanced = route_nodes(from, to, "balanced"),
+       safest   = route_nodes(from, to, "cost"))
 }
 
 # km, intersections and crashes passed for each of the 3 routes
+# (crashes at the intersections on the route + crashes allocated to its segments)
 compare_routes <- function(routes) {
   data.frame(
     Route          = names(routes),
-    Km             = sapply(routes, function(r) round(sum(E(g)$km[r$epath[[1]]]), 2)),
-    Intersections  = sapply(routes, function(r) length(r$vpath[[1]])),
-    Crashes_passed = sapply(routes, function(r) sum(V(g)$n_crashes[r$vpath[[1]]])),
+    Km             = sapply(routes, function(r) round(r$distance_m / 1000, 2)),
+    Intersections  = sapply(routes, function(r) length(r$vpath)),
+    Crashes_passed = sapply(routes, function(r)
+      round(sum(V(g)$node_crashes[r$vpath]) + sum(E(g)$n_crashes[r$epath]), 1)),
     row.names      = NULL
   )
+}
+
+# Extra km and crashes avoided, compared to the shortest route (row 1)
+add_comparison <- function(tbl) {
+  tbl$Extra_km        <- round(tbl$Km - tbl$Km[1], 2)
+  tbl$Crashes_avoided <- tbl$Crashes_passed[1] - tbl$Crashes_passed
+  tbl
 }
 
 
 # Safest route (by risk) for each trip, and compare shortest vs. safest:
 routes_ubco_downtown <- find_routes(ubco, downtown)
-table_ubco_downtown  <- compare_routes(routes_ubco_downtown)
-
-routes_ubco_hospital <- find_routes(ubco, hospital)
-table_ubco_hospital  <- compare_routes(routes_ubco_hospital)
-
-routes_college_downtown <- find_routes(college, downtown)
-table_college_downtown  <- compare_routes(routes_college_downtown)
-
-# Extra km and crashes avoided, compared to the shortest route (row 1)
-table_ubco_downtown$Extra_km        <- table_ubco_downtown$Km - table_ubco_downtown$Km[1]
-table_ubco_downtown$Crashes_avoided <- table_ubco_downtown$Crashes_passed[1] - table_ubco_downtown$Crashes_passed
+table_ubco_downtown  <- add_comparison(compare_routes(routes_ubco_downtown))
 table_ubco_downtown
 #' Table: UBCO to Downtown
 
-table_ubco_hospital$Extra_km        <- table_ubco_hospital$Km - table_ubco_hospital$Km[1]
-table_ubco_hospital$Crashes_avoided <- table_ubco_hospital$Crashes_passed[1] - table_ubco_hospital$Crashes_passed
+routes_ubco_hospital <- find_routes(ubco, hospital)
+table_ubco_hospital  <- add_comparison(compare_routes(routes_ubco_hospital))
 table_ubco_hospital
 #' Table: UBCO to Kelowna General Hospital
 
-table_college_downtown$Extra_km        <- table_college_downtown$Km - table_college_downtown$Km[1]
-table_college_downtown$Crashes_avoided <- table_college_downtown$Crashes_passed[1] - table_college_downtown$Crashes_passed
+routes_college_downtown <- find_routes(college, downtown)
+table_college_downtown  <- add_comparison(compare_routes(routes_college_downtown))
 table_college_downtown
 #' Table: Okanagan College to Downtown
 
 
 # Route maps:
 
-# Map layout: longitude/latitude turned into km + centred + shrunk to fit igraph's plot area (-1 to 1)
-x <- (V(g)$lon - mean(V(g)$lon)) * 111 * cos(mean(V(g)$lat) * pi / 180)
-y <- (V(g)$lat - mean(V(g)$lat)) * 111
-x <- x - mean(range(x))
-y <- y - mean(range(y))
-map_layout <- cbind(x, y) / max(abs(c(x, y)))
+xy <- st_coordinates(nodes_sf)   # node positions in metres (BC Albers)
 
 route_colour <- c(shortest = "#0072B2", balanced = "#E69F00", safest = "#009E73")
 route_lty    <- c(shortest = 1,         balanced = 2,         safest = 3)
 
 plot_routes <- function(routes, route_table, from, to, title, file) {
-  # If routes share a road, the one drawn last is the one shown
-  edge_colour <- rep("grey85", ecount(g))
-  edge_width  <- rep(0.5, ecount(g))
-  edge_lty    <- rep(1, ecount(g))
-  for (r in names(routes)) {
-    used <- routes[[r]]$epath[[1]]
-    edge_colour[used] <- route_colour[r]
-    edge_width[used]  <- 3
-    edge_lty[used]    <- route_lty[r]
-  }
+  # Zoom to the area the routes cover, with a margin
+  used_nodes <- unique(unlist(lapply(routes, function(r) r$vpath)))
+  xr  <- range(xy[used_nodes, 1]); yr <- range(xy[used_nodes, 2])
+  pad <- max(diff(xr), diff(yr)) * 0.1
+  xr  <- xr + c(-pad, pad);        yr <- yr + c(-pad, pad)
 
-  # Only label the start and end
-  labels <- rep(NA, vcount(g))
-  labels[c(from, to)] <- c("Start", "End")
-
-  used_nodes <- unique(unlist(lapply(routes, function(r) r$vpath[[1]])))
-  zoom_x <- range(map_layout[used_nodes, 1]) + c(-0.05, 0.05)
-  zoom_y <- range(map_layout[used_nodes, 2]) + c(-0.05, 0.05)
+  # Only draw what falls in the window
+  in_win <- xy[, 1] >= xr[1] & xy[, 1] <= xr[2] & xy[, 2] >= yr[1] & xy[, 2] <= yr[2]
+  keep   <- in_win[edges_sf$from] | in_win[edges_sf$to]
 
   png(file, width = 1600, height = 1800, res = 200)
   par(mar = c(5, 1, 3, 1))   # extra space at the bottom for the legend
-  plot(g, layout = map_layout, rescale = FALSE, xlim = zoom_x, ylim = zoom_y,
-       vertex.size = 0.3,
-       vertex.color = adjustcolor("firebrick", 0.3),
-       vertex.frame.color = NA,
-       vertex.label = labels, vertex.label.font = 2, vertex.label.color = "black", vertex.label.family = "sans",
-       vertex.label.dist = 1,
-       edge.color = edge_colour, edge.width = edge_width, edge.lty = edge_lty,
-       main = title)
-  legend(x = mean(zoom_x), y = zoom_y[1] - 0.02, xjust = 0.5, yjust = 1, xpd = NA, bty = "n", cex = 0.7,
+  plot(NA, xlim = xr, ylim = yr, asp = 1, axes = FALSE, xlab = "", ylab = "", main = title)
+
+  # Grey road network and intersections
+  plot(st_geometry(edges_sf)[keep], col = "grey85", lwd = 0.5, add = TRUE)
+  points(xy[in_win, 1], xy[in_win, 2], pch = 16, cex = 0.3, col = adjustcolor("firebrick", 0.3))
+
+  # If routes share a road, the one drawn last is the one shown
+  for (r in names(routes)) {
+    plot(st_geometry(edges_sf)[routes[[r]]$epath],
+         col = route_colour[[r]], lwd = 3, lty = route_lty[[r]], add = TRUE)
+  }
+
+  # Only label the start and end
+  points(xy[c(from, to), 1], xy[c(from, to), 2], pch = 16, cex = 1)
+  text(xy[c(from, to), 1], xy[c(from, to), 2], labels = c("Start", "End"),
+       font = 2, pos = 3, cex = 0.8)
+
+  usr <- par("usr")
+  legend(x = mean(usr[1:2]), y = usr[3] - 0.02 * diff(usr[3:4]),
+         xjust = 0.5, yjust = 1, xpd = NA, bty = "n", cex = 0.7,
          legend = paste0(route_table$Route, ": ", route_table$Km, " km, ",
-                         route_table$Crashes_passed, " crashes at intersections passed"),
+                         route_table$Crashes_passed, " crashes passed"),
          col = route_colour, lty = route_lty, lwd = 3)
   invisible(dev.off())
 }
