@@ -1,6 +1,6 @@
 #' COSC 421 Car Crash Safety Project- Safest route script.
 #'
-#' Input : dataset/clean/graphs.rds  (from network.R)
+#' Input : None, just runs functions inside streetmap.r and shows map
 #'
 #' Output: figures/route_ubco_downtown.png, figures/route_ubco_hospital.png, figures/route_college_downtown.png
 #' 
