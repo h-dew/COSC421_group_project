@@ -242,6 +242,7 @@ class_rates %>%
 # obviously, larger roads have more crashes per km. by quite a significant amount.
 
 
+
 # calculate expected crashes for each edge based on roadway type and length
 edges_sf$expected <- class_rates$crashes_per_km[match(edges_sf$highway, class_rates$highway)] *
   (edges_sf$weight / 1000)
@@ -325,6 +326,45 @@ find_route <- function(from, to, weights = c("cost", "weight", "balanced"), lamb
   r$edges <- edges_sf[r$epath, ]
   r
 }
+
+# GRAPHS!
+
+# road network coloured by road type
+road_group <- sub("_link$", "", edges_sf$highway)   # ramps share their parent road's colour
+
+road_colours <- c(motorway = "#D55E00", trunk = "#CC79A7", primary = "#E69F00",
+                  secondary = "#009E73", tertiary = "#0072B2", unclassified = "#56B4E9",
+                  residential = "grey60", living_street = "grey85", service = "grey85")
+road_widths  <- c(motorway = 3, trunk = 3, primary = 2.5, secondary = 2, tertiary = 1.5,
+                  unclassified = 1, residential = 0.5, living_street = 0.5, service = 0.3)
+
+edge_col <- unname(road_colours[road_group]); edge_col[is.na(edge_col)] <- "grey85"
+edge_wid <- unname(road_widths[road_group]);  edge_wid[is.na(edge_wid)] <- 0.3
+
+# Layout: node positions in metres, centred and shrunk to igraph's -1 to 1 area
+nxy <- st_coordinates(nodes_sf)
+lx  <- nxy[, 1] - mean(range(nxy[, 1]))
+ly  <- nxy[, 2] - mean(range(nxy[, 2]))
+road_layout <- cbind(lx, ly) / max(abs(c(lx, ly)))
+
+present <- intersect(names(road_colours), unique(road_group))
+
+draw_road_map <- function() {
+  par(mar = c(6, 1, 3, 1))   # extra space at the bottom for the legend
+  plot(g, layout = road_layout, rescale = FALSE,
+       xlim = range(road_layout[, 1]), ylim = range(road_layout[, 2]),
+       vertex.shape = "none", vertex.label = NA,
+       edge.color = edge_col, edge.width = edge_wid,
+       main = paste("Road types:", network_city_name))
+  legend(x = mean(range(road_layout[, 1])), y = min(road_layout[, 2]) - 0.02,
+         xjust = 0.5, yjust = 1, xpd = NA, bty = "n", cex = 0.8, ncol = 3,
+         legend = present, col = road_colours[present], lwd = 3)
+}
+
+draw_road_map()                                                   # on screen
+png("figures/road_types_map.png", width = 2000, height = 2000, res = 200)
+draw_road_map()                                                   # and saved to figures/
+invisible(dev.off())
 
 # CHECKS
 vcount(g); ecount(g)
