@@ -5,9 +5,11 @@ https://docs.google.com/document/d/1clrwau86hIw5MhiOIBvkLUQ2zzZhpDJunipdRWOybMo/
 
 # Folder Layout
 
- `/dataset/`               - Source data, instruction are in `.txt` file in directory
+ `/dataset/`               - Source data goes here, instructions are in `.txt` file in this directory
  
  `/dataset/clean`          - cleaned/processed data
+
+ `/figures/`                - plots
 
 
 # File descriptions
@@ -29,6 +31,5 @@ https://docs.google.com/document/d/1clrwau86hIw5MhiOIBvkLUQ2zzZhpDJunipdRWOybMo/
   - `streetmap.R`             - Downloads OSM data and creates graph using `sf` objects. Finds collision rate given road type and places collisions/km onto edges. Total collision count per intersection is recorded and used to generate risk value for nodes. Has functions for finding paths between 2 intersections.
     
   - `find_safe_path.R`.       - Generates appropriate output for our analysis from `streetmap.R`. Finds the shortest, balanced and safest route (Dijkstra) for 3 trips: UBCO to Downtown, UBCO to Kelowna General Hospital, and Okanagan College to Downtown. Outputs figures/route_*.png.
- 
- `/figures/`                - plots
+
 
