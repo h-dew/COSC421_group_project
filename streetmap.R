@@ -247,6 +247,31 @@ class_rates %>%
 edges_sf$expected <- class_rates$crashes_per_km[match(edges_sf$highway, class_rates$highway)] *
   (edges_sf$weight / 1000)
 
+# BAR GRAPH!! crashes per km by road type
+dir.create("figures", showWarnings = FALSE)
+
+class_plot <- class_rates %>% arrange(crashes_per_km)   # lowest first, so the highest ends up on top
+
+draw_class_plot <- function() {
+  par(mar = c(6, 9, 4, 2))
+  bp <- barplot(class_plot$crashes_per_km,
+                names.arg = class_plot$highway,
+                horiz = TRUE, las = 1,
+                col = adjustcolor("firebrick", 0.8),
+                xlim = c(0, max(class_plot$crashes_per_km) * 1.35),
+                xlab = "Crashes per km",
+                main = paste("Crashes per km by road type:", network_city_name))
+  text(class_plot$crashes_per_km, bp, pos = 4, cex = 0.8, xpd = NA,
+       labels = paste0(round(class_plot$crashes_per_km, 1),
+                       " (", round(class_plot$km), " km)"))
+  mtext("Label: crashes per km (total road length). Street-segment crashes only; intersection crashes not included.",
+        side = 1, line = 4.5, cex = 0.65, adj = 0)
+}
+
+png("figures/crashes_per_km_by_road_type.png", width = 1600, height = 1000, res = 200)
+draw_class_plot()                                                   
+invisible(dev.off())
+
 # calculate risk relative to other roads with same type
 # smoothing factor is applied to avoid weirdness with extreme values
 smoothing <- 0.5
@@ -345,26 +370,6 @@ edge_wid <- unname(road_widths[road_group]);  edge_wid[is.na(edge_wid)] <- 0.3
 nxy <- st_coordinates(nodes_sf)
 lx  <- nxy[, 1] - mean(range(nxy[, 1]))
 ly  <- nxy[, 2] - mean(range(nxy[, 2]))
-road_layout <- cbind(lx, ly) / max(abs(c(lx, ly)))
-
-present <- intersect(names(road_colours), unique(road_group))
-
-draw_road_map <- function() {
-  par(mar = c(6, 1, 3, 1))   # extra space at the bottom for the legend
-  plot(g, layout = road_layout, rescale = FALSE,
-       xlim = range(road_layout[, 1]), ylim = range(road_layout[, 2]),
-       vertex.shape = "none", vertex.label = NA,
-       edge.color = edge_col, edge.width = edge_wid,
-       main = paste("Road types:", network_city_name))
-  legend(x = mean(range(road_layout[, 1])), y = min(road_layout[, 2]) - 0.02,
-         xjust = 0.5, yjust = 1, xpd = NA, bty = "n", cex = 0.8, ncol = 3,
-         legend = present, col = road_colours[present], lwd = 3)
-}
-
-draw_road_map()                                                   # on screen
-png("figures/road_types_map.png", width = 2000, height = 2000, res = 200)
-draw_road_map()                                                   # and saved to figures/
-invisible(dev.off())
 
 # CHECKS
 vcount(g); ecount(g)
