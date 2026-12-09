@@ -9,7 +9,9 @@ https://docs.google.com/document/d/1clrwau86hIw5MhiOIBvkLUQ2zzZhpDJunipdRWOybMo/
  
  `/dataset/clean`          - cleaned/processed data
 
- `/figures/`                - plots
+ `/figures/`               - plots
+
+ `/figures/examples/`      - pregenerated plots
 
 
 # File descriptions
